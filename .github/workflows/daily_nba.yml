@@ -1,0 +1,50 @@
+name: NBA Daily Pipeline
+
+on:
+  schedule:
+    - cron: "0 17 * * *"
+  workflow_dispatch:
+    inputs:
+      fecha_objetivo:
+        description: "Fecha objetivo (YYYY-MM-DD), vacío = hoy en COT"
+        required: false
+        default: ""
+      presupuesto_jornada:
+        description: "Presupuesto de la jornada en COP"
+        required: false
+        default: "2000"
+
+permissions:
+  contents: write
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run NBA pipeline
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          FECHA_OBJETIVO: ${{ github.event.inputs.fecha_objetivo }}
+          PRESUPUESTO_JORNADA: ${{ github.event.inputs.presupuesto_jornada }}
+        run: python run_daily.py
+
+      - name: Commit updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add *.parquet picks_latest.json || true
+          git diff --staged --quiet || git commit -m "chore(nba): actualizacion diaria automatica"
+          git push
