@@ -1,19 +1,11 @@
 from datetime import datetime
+import inspect
 import json
 import os
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from pipeline import (
-    BASE_METRICS,
-    FEATURE_COLS,
-    imprimir_cartelera_organizada,
-    main,
-    MIN_APUESTA_CODERE,
-    PRESUPUESTO_JORNADA_DEFAULT,
-    RIDGE_ALPHA,
-    ROLL_COLS,
-)
+import pipeline
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -28,7 +20,7 @@ def resolver_fecha() -> str:
 def resolver_presupuesto() -> float:
     raw = (os.getenv("PRESUPUESTO_JORNADA") or "").strip()
     if not raw:
-        return float(PRESUPUESTO_JORNADA_DEFAULT)
+        return float(getattr(pipeline, "PRESUPUESTO_JORNADA_DEFAULT", 2000.0))
     limpio = raw.replace("$", "").replace(",", "").replace(".", "").strip()
     return float(limpio)
 
@@ -38,30 +30,48 @@ if __name__ == "__main__":
     presupuesto = resolver_presupuesto()
     api_key = (os.getenv("ODDS_API_KEY") or "").strip() or None
 
-    res = main(
-        fecha_objetivo=fecha,
-        team_pq=str(BASE_DIR / "nba_team_gamelogs_2010_2027.parquet"),
-        player_pq=str(BASE_DIR / "nba_player_gamelogs_2010_2027.parquet"),
-        injury_pq=str(BASE_DIR / "nba_injuries_2010_2027.parquet"),
-        bets_log_pq=str(BASE_DIR / "nba_apuestas_log.parquet"),
-        base_metrics=BASE_METRICS,
-        roll_cols=ROLL_COLS,
-        feature_cols=FEATURE_COLS,
-        presupuesto_jornada=presupuesto,
-        min_apuesta=MIN_APUESTA_CODERE,
-        ridge_alpha=RIDGE_ALPHA,
-        odds_api_key=api_key,
-        use_cache=False,
-        auto_fetch_espn=True,
-    )
+    kwargs_candidatos = {
+        "fecha_objetivo": fecha,
+        "team_pq": str(BASE_DIR / "nba_team_gamelogs_2010_2027.parquet"),
+        "player_pq": str(BASE_DIR / "nba_player_gamelogs_2010_2027.parquet"),
+        "injury_pq": str(BASE_DIR / "nba_injuries_2010_2027.parquet"),
+        "bets_log_pq": str(BASE_DIR / "nba_apuestas_log.parquet"),
+        "presupuesto_jornada": presupuesto,
+        "min_apuesta": getattr(pipeline, "MIN_APUESTA_CODERE", 1000.0),
+        "ridge_alpha": getattr(pipeline, "RIDGE_ALPHA", 10.0),
+        "odds_api_key": api_key,
+        "use_cache": False,
+        "auto_fetch_espn": True,
+    }
 
-    imprimir_cartelera_organizada(res["picks"], fecha)
+    for attr in ("BASE_METRICS", "ROLL_COLS", "FEATURE_COLS"):
+        if hasattr(pipeline, attr):
+            kwargs_candidatos[attr.lower()] = getattr(pipeline, attr)
+
+    sig = inspect.signature(pipeline.main)
+    kwargs_validos = {
+        k: v for k, v in kwargs_candidatos.items() if k in sig.parameters
+    }
+
+    res = pipeline.main(**kwargs_validos)
+
+    picks_df = res.get("picks") if isinstance(res, dict) else None
+    if hasattr(pipeline, "imprimir_cartelera_organizada"):
+        pipeline.imprimir_cartelera_organizada(picks_df, fecha)
 
     picks_records = (
-        res["picks"].to_dict(orient="records")
-        if res["picks"] is not None and not res["picks"].empty
+        picks_df.to_dict(orient="records")
+        if picks_df is not None and not picks_df.empty
         else []
     )
+
+    trainer = res.get("trainer") if isinstance(res, dict) else None
+    sigma_val = (
+        round(float(trainer.sigma_final), 4)
+        if trainer is not None and hasattr(trainer, "sigma_final")
+        else None
+    )
+
     out_json = BASE_DIR / "picks_latest.json"
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(
@@ -71,7 +81,7 @@ if __name__ == "__main__":
                     "%Y-%m-%d %H:%M:%S"
                 ),
                 "presupuesto_jornada": presupuesto,
-                "sigma_final": round(float(res["trainer"].sigma_final), 4),
+                "sigma_final": sigma_val,
                 "picks": picks_records,
             },
             f,
