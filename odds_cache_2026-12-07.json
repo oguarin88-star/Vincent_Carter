@@ -1,0 +1,98 @@
+[
+  {
+    "date": "2026-12-07",
+    "hora_cot": "19:10",
+    "home": "IND",
+    "away": "MIA",
+    "pick_side": "home",
+    "line": -1.5,
+    "odds": 1.97,
+    "median_odds": 1.93,
+    "bookmaker": "Marathon Bet",
+    "books_in_line": 20
+  },
+  {
+    "date": "2026-12-07",
+    "hora_cot": "19:10",
+    "home": "IND",
+    "away": "MIA",
+    "pick_side": "away",
+    "line": 1.5,
+    "odds": 1.93,
+    "median_odds": 1.885,
+    "bookmaker": "1xBet",
+    "books_in_line": 20
+  },
+  {
+    "date": "2026-12-07",
+    "hora_cot": "19:40",
+    "home": "TOR",
+    "away": "CHA",
+    "pick_side": "home",
+    "line": -6.0,
+    "odds": 1.93,
+    "median_odds": 1.91,
+    "bookmaker": "Matchbook",
+    "books_in_line": 11
+  },
+  {
+    "date": "2026-12-07",
+    "hora_cot": "19:40",
+    "home": "TOR",
+    "away": "CHA",
+    "pick_side": "away",
+    "line": 6.0,
+    "odds": 2.0,
+    "median_odds": 1.95,
+    "bookmaker": "Matchbook",
+    "books_in_line": 11
+  },
+  {
+    "date": "2026-12-07",
+    "hora_cot": "20:10",
+    "home": "CHI",
+    "away": "BKN",
+    "pick_side": "home",
+    "line": -3.5,
+    "odds": 1.99,
+    "median_odds": 1.91,
+    "bookmaker": "LowVig.ag",
+    "books_in_line": 22
+  },
+  {
+    "date": "2026-12-07",
+    "hora_cot": "20:10",
+    "home": "CHI",
+    "away": "BKN",
+    "pick_side": "away",
+    "line": 3.5,
+    "odds": 1.95,
+    "median_odds": 1.9,
+    "bookmaker": "Matchbook",
+    "books_in_line": 22
+  },
+  {
+    "date": "2026-12-07",
+    "hora_cot": "20:10",
+    "home": "NOP",
+    "away": "GSW",
+    "pick_side": "home",
+    "line": 3.5,
+    "odds": 1.92,
+    "median_odds": 1.88,
+    "bookmaker": "LowVig.ag",
+    "books_in_line": 15
+  },
+  {
+    "date": "2026-12-07",
+    "hora_cot": "20:10",
+    "home": "NOP",
+    "away": "GSW",
+    "pick_side": "away",
+    "line": -3.5,
+    "odds": 1.98,
+    "median_odds": 1.94,
+    "bookmaker": "BetMGM",
+    "books_in_line": 15
+  }
+]
