@@ -1,3 +1,4 @@
+import src_compat  # noqa: F401
 """
 NBA Betting Data Pipeline
 

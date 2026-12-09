@@ -1,3 +1,4 @@
+import src_compat  # noqa: F401
 from contextlib import redirect_stdout
 from datetime import datetime
 import inspect
