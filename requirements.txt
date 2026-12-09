@@ -4,3 +4,12 @@ scikit-learn
 scipy
 requests
 pyarrow
+nba_api
+sqlalchemy
+pytz
+python-dotenv
+tqdm
+matplotlib
+seaborn
+scrapy
+itemloaders
