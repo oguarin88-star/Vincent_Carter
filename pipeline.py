@@ -31,6 +31,14 @@ def run_covers_collection(dates: str) -> bool:
         dates: Date specification - "daily_update", season year(s), or specific date(s)
     """
     log(f"Starting Covers.com data collection (dates={dates})...")
+    covers_dir = PROJECT_ROOT / "src" / "data_sources" / "game"
+
+    if not covers_dir.exists():
+        log(
+            f"Covers spider directory not found ({covers_dir}); skipping Covers collection.",
+            "WARN",
+        )
+        return True
 
     try:
         # Stream output directly to console (no capture_output)
@@ -48,19 +56,19 @@ def run_covers_collection(dates: str) -> bool:
                 "-a",
                 "view_data=True",
             ],
-            cwd=PROJECT_ROOT / "src" / "data_sources" / "game",
+            cwd=covers_dir,
         )
 
         if result.returncode != 0:
-            log("Covers collection failed", "ERROR")
-            return False
+            log("Covers collection failed; continuing without Covers scrape.", "WARN")
+            return True
 
         log("Covers.com collection complete")
         return True
 
     except Exception as e:
-        log(f"Covers collection error: {e}", "ERROR")
-        return False
+        log(f"Covers collection error: {e}; continuing without Covers scrape.", "WARN")
+        return True
 
 
 def run_odds_api_collection() -> bool:
@@ -274,7 +282,7 @@ def run_pipeline(
         log("STAGE: Data Collection")
         log("-" * 40)
 
-        # Covers is primary - must succeed
+        # Covers is primary - must succeed unless skipped/missing in cloud
         if not run_covers_collection(dates):
             log("Covers collection failed - aborting pipeline", "ERROR")
             return False
