@@ -1,4 +1,6 @@
 import importlib
+import importlib.abc
+import importlib.machinery
 import sys
 import types
 
@@ -20,28 +22,48 @@ _ALIAS_MAP = {
     "src.betting.account": "account",
 }
 
-def install_src_aliases():
-    for pkg in [
-        "src",
-        "src.utils",
-        "src.etl",
-        "src.data_sources",
-        "src.data_sources.game",
-        "src.data_sources.team",
-        "src.modeling",
-        "src.predictions",
-        "src.betting",
-    ]:
-        if pkg not in sys.modules:
-            mod = types.ModuleType(pkg)
+_VIRTUAL_PKGS = {
+    "src",
+    "src.utils",
+    "src.etl",
+    "src.data_sources",
+    "src.data_sources.game",
+    "src.data_sources.team",
+    "src.modeling",
+    "src.predictions",
+    "src.betting",
+}
+
+
+class _SrcAliasLoader(importlib.abc.Loader):
+    def __init__(self, real_name: str | None):
+        self.real_name = real_name
+
+    def create_module(self, spec):
+        if self.real_name is None:
+            mod = types.ModuleType(spec.name)
             mod.__path__ = []
-            sys.modules[pkg] = mod
+            return mod
+        real_mod = importlib.import_module(self.real_name)
+        sys.modules[spec.name] = real_mod
+        return real_mod
 
-    for virtual_name, real_name in _ALIAS_MAP.items():
-        if virtual_name not in sys.modules:
-            try:
-                sys.modules[virtual_name] = importlib.import_module(real_name)
-            except Exception:
-                pass
+    def exec_module(self, module):
+        pass
 
-install_src_aliases()
+
+class _SrcAliasFinder(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path, target=None):
+        if fullname in _ALIAS_MAP:
+            return importlib.machinery.ModuleSpec(
+                fullname, _SrcAliasLoader(_ALIAS_MAP[fullname])
+            )
+        if fullname in _VIRTUAL_PKGS:
+            return importlib.machinery.ModuleSpec(
+                fullname, _SrcAliasLoader(None), is_package=True
+            )
+        return None
+
+
+if not any(isinstance(f, _SrcAliasFinder) for f in sys.meta_path):
+    sys.meta_path.insert(0, _SrcAliasFinder())
