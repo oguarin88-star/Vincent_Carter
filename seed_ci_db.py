@@ -1,6 +1,6 @@
 """
 Seed lightweight CI SQLite database (data/nba_betting.db) from local parquet data
-starting at 2023-09-01 so main_etl.py has historical games and feature tables.
+starting at 2023-09-01 so main_etl.py has historical games and all 4 feature tables.
 """
 
 from __future__ import annotations
@@ -64,6 +64,14 @@ def _map_team(val) -> str | None:
     return config.TEAM_MAP.get(s, s if s in set(config.TEAM_MAP.values()) else None)
 
 
+def _season_str(val) -> str:
+    try:
+        yr = int(float(val))
+        return f"{yr - 1}-{yr}"
+    except (ValueError, TypeError):
+        return "2026-2027"
+
+
 def _load_gamelogs(parquet_path: Path, start_date: str = START_DATE) -> pd.DataFrame:
     df = pd.read_parquet(parquet_path)
     if df.empty:
@@ -92,9 +100,8 @@ def _build_games_df(logs: pd.DataFrame) -> pd.DataFrame:
         a_code = r["away_code"]
         h_pts = float(r.get("pts", 0.0) or 0.0)
 
-        a_pts = 0.0
         try:
-            away_row = away_lookup.loc[(gid, r["opp_team_id"])]
+            away_row = away_lookup.loc[(r["game_id"], r["opp_team_id"])]
             if isinstance(away_row, pd.DataFrame):
                 away_row = away_row.iloc[0]
             a_pts = float(away_row.get("pts", 0.0) or 0.0)
@@ -117,55 +124,101 @@ def _build_games_df(logs: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(records).drop_duplicates(subset=["game_id"]).reset_index(drop=True)
 
 
+def _f(row, col: str, default: float = 0.0) -> float:
+    val = row.get(col, default)
+    if val is None or (isinstance(val, float) and np.isnan(val)):
+        return default
+    return float(val)
+
+
 def _build_feature_tables(logs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     tables: dict[str, pd.DataFrame] = {}
 
-    # Compute rolling team aggregates per team up to each game date
     logs = logs.copy()
     logs["team_code"] = logs["team_id"].apply(_map_team)
     logs = logs.dropna(subset=["team_code"]).sort_values(["team_code", "game_date_dt", "game_id"])
+
+    opp_lookup = logs.set_index(["game_id", "team_id"])
 
     rows_by_team: dict[str, list[dict]] = {}
     for _, r in logs.iterrows():
         t_code = r["team_code"]
         dt_str = r["game_date_dt"].strftime("%Y-%m-%d")
+        season_label = _season_str(r.get("season"))
         hist = rows_by_team.setdefault(t_code, [])
-        gp_before = len(hist)
-        gp_after = gp_before + 1
+        gp_after = len(hist) + 1
 
-        win_val = 1.0 if float(r.get("win", 0.0) or 0.0) > 0 else 0.0
+        win_val = 1.0 if _f(r, "win", 0.0) > 0 else 0.0
         w_sum = sum(x["win"] for x in hist) + win_val
         l_sum = gp_after - w_sum
         w_pct = w_sum / gp_after if gp_after > 0 else 0.0
 
-        pts_val = float(r.get("pts", 110.0) or 110.0)
-        pm_val = float(r.get("plus_minus", 0.0) or 0.0)
-        min_val = float(r.get("min", 48.0) or 48.0)
-        fga_val = max(float(r.get("fga", 85.0) or 85.0), 1.0)
-        fgm_val = float(r.get("fgm", 40.0) or 40.0)
-        fg3m_val = float(r.get("fg3m", 12.0) or 12.0)
-        fta_val = float(r.get("fta", 20.0) or 20.0)
-        tov_val = float(r.get("tov", 13.0) or 13.0)
-        oreb_val = float(r.get("oreb", 10.0) or 10.0)
-        dreb_val = float(r.get("dreb", 33.0) or 33.0)
-        ast_val = float(r.get("ast", 25.0) or 25.0)
+        pts_val = _f(r, "pts", 110.0)
+        pm_val = _f(r, "plus_minus", 0.0)
+        min_val = _f(r, "min", 48.0)
+        fga_val = max(_f(r, "fga", 85.0), 1.0)
+        fgm_val = _f(r, "fgm", 40.0)
+        fg3m_val = _f(r, "fg3m", 12.0)
+        fta_val = _f(r, "fta", 20.0)
+        tov_val = _f(r, "tov", 13.0)
+        oreb_val = _f(r, "oreb", 10.0)
+        dreb_val = _f(r, "dreb", 33.0)
+        ast_val = _f(r, "ast", 25.0)
+        pf_val = _f(r, "pf", 20.0)
+        pfd_val = _f(r, "pfd", 20.0)
+
+        try:
+            opp_r = opp_lookup.loc[(r["game_id"], r["opp_team_id"])]
+            if isinstance(opp_r, pd.DataFrame):
+                opp_r = opp_r.iloc[0]
+        except KeyError:
+            opp_r = {}
+
+        opp_fgm = _f(opp_r, "fgm", fgm_val)
+        opp_fga = max(_f(opp_r, "fga", fga_val), 1.0)
+        opp_fg_pct = _f(opp_r, "fg_pct", opp_fgm / opp_fga)
+        opp_fg3m = _f(opp_r, "fg3m", fg3m_val)
+        opp_fg3a = max(_f(opp_r, "fg3a", 34.0), 1.0)
+        opp_fg3_pct = _f(opp_r, "fg3_pct", opp_fg3m / opp_fg3a)
+        opp_ftm = _f(opp_r, "ftm", 17.0)
+        opp_fta = max(_f(opp_r, "fta", fta_val), 1.0)
+        opp_ft_pct = _f(opp_r, "ft_pct", opp_ftm / opp_fta)
+        opp_oreb = _f(opp_r, "oreb", oreb_val)
+        opp_dreb = _f(opp_r, "dreb", dreb_val)
+        opp_reb = _f(opp_r, "reb", opp_oreb + opp_dreb)
+        opp_ast = _f(opp_r, "ast", ast_val)
+        opp_tov = _f(opp_r, "tov", tov_val)
+        opp_stl = _f(opp_r, "stl", 7.5)
+        opp_blk = _f(opp_r, "blk", 5.0)
+        opp_blka = _f(opp_r, "blka", 5.0)
+        opp_pf = _f(opp_r, "pf", pfd_val)
+        opp_pfd = _f(opp_r, "pfd", pf_val)
+        opp_pts = _f(opp_r, "pts", max(pts_val - pm_val, 0.0))
 
         poss_est = max(fga_val + 0.44 * fta_val - oreb_val + tov_val, 1.0)
+        opp_poss = max(opp_fga + 0.44 * opp_fta - opp_oreb + opp_tov, 1.0)
+
         off_rtg = (pts_val / poss_est) * 100.0
-        opp_pts_est = max(pts_val - pm_val, 0.0)
-        def_rtg = (opp_pts_est / poss_est) * 100.0
+        def_rtg = (opp_pts / opp_poss) * 100.0
         net_rtg = off_rtg - def_rtg
+
         efg_pct = (fgm_val + 0.5 * fg3m_val) / fga_val
         ts_pct = pts_val / max(2.0 * (fga_val + 0.44 * fta_val), 1.0)
         fta_rate = fta_val / fga_val
         tm_tov_pct = (tov_val / poss_est) * 100.0
-        oreb_pct = oreb_val / max(oreb_val + dreb_val, 1.0)
-        dreb_pct = dreb_val / max(oreb_val + dreb_val, 1.0)
+        oreb_pct = oreb_val / max(oreb_val + opp_dreb, 1.0)
+        dreb_pct = dreb_val / max(dreb_val + opp_oreb, 1.0)
         ast_pct = ast_val / max(fgm_val, 1.0)
         ast_to = ast_val / max(tov_val, 1.0)
         pace = poss_est * (48.0 / max(min_val, 1.0))
 
+        opp_efg_pct = (opp_fgm + 0.5 * opp_fg3m) / opp_fga
+        opp_fta_rate = opp_fta / opp_fga
+        opp_tov_pct = (opp_tov / opp_poss) * 100.0
+        opp_oreb_pct = opp_oreb / max(opp_oreb + dreb_val, 1.0)
+
         base_record = {
+            "season": season_label,
             "team_name": t_code,
             "to_date": dt_str,
             "games": int(gp_after),
@@ -197,10 +250,30 @@ def _build_feature_tables(logs: pd.DataFrame) -> dict[str, pd.DataFrame]:
             "poss": float(poss_est),
             "pie": float(max(min(0.5 + (net_rtg / 100.0), 0.99), 0.01)),
             "fta_rate": float(fta_rate),
-            "opp_efg_pct": float(efg_pct),
-            "opp_fta_rate": float(fta_rate),
-            "opp_tov_pct": float(tm_tov_pct),
-            "opp_oreb_pct": float(oreb_pct),
+            "opp_efg_pct": float(opp_efg_pct),
+            "opp_fta_rate": float(opp_fta_rate),
+            "opp_tov_pct": float(opp_tov_pct),
+            "opp_oreb_pct": float(opp_oreb_pct),
+            "opp_fgm": float(opp_fgm),
+            "opp_fga": float(opp_fga),
+            "opp_fg_pct": float(opp_fg_pct),
+            "opp_fg3m": float(opp_fg3m),
+            "opp_fg3a": float(opp_fg3a),
+            "opp_fg3_pct": float(opp_fg3_pct),
+            "opp_ftm": float(opp_ftm),
+            "opp_fta": float(opp_fta),
+            "opp_ft_pct": float(opp_ft_pct),
+            "opp_oreb": float(opp_oreb),
+            "opp_dreb": float(opp_dreb),
+            "opp_reb": float(opp_reb),
+            "opp_ast": float(opp_ast),
+            "opp_tov": float(opp_tov),
+            "opp_stl": float(opp_stl),
+            "opp_blk": float(opp_blk),
+            "opp_blka": float(opp_blka),
+            "opp_pf": float(opp_pf),
+            "opp_pfd": float(opp_pfd),
+            "opp_pts": float(opp_pts),
         }
         hist.append({"win": win_val, "record": base_record})
 
@@ -209,7 +282,7 @@ def _build_feature_tables(logs: pd.DataFrame) -> dict[str, pd.DataFrame]:
 
     for table_name in config.ACTIVE_FEATURE_TABLES:
         info = config.FEATURE_TABLE_INFO[table_name]
-        cols = list(dict.fromkeys(info["info_columns"] + info["feature_columns"]))
+        cols = list(dict.fromkeys(["season"] + info["info_columns"] + info["feature_columns"]))
         available_cols = [c for c in cols if c in base_df.columns]
         tbl_df = base_df[available_cols].drop_duplicates(subset=info["primary_key"]).reset_index(drop=True)
         tables[table_name] = tbl_df
@@ -225,7 +298,6 @@ def main() -> None:
 
     db_path = Path(os.environ.get("DB_PATH", str(repo_dir / "data" / "nba_betting.db")))
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    # Avoid PermissionError on Windows if file is locked; tables are replaced cleanly
 
     os.environ["DB_PATH"] = str(db_path)
     engine = get_engine()
@@ -240,12 +312,11 @@ def main() -> None:
         for t_name, t_df in feature_tables.items():
             t_df.to_sql(t_name, conn, if_exists="replace", index=False)
 
-    size_mb = db_path.stat().st_size / (1024 * 1024)
     engine.dispose()
     size_mb = db_path.stat().st_size / (1024 * 1024)
     print(f"[OK] Seeded {db_path} ({size_mb:.2f} MB) with {len(games_df)} games from {START_DATE}.")
     for t_name, t_df in feature_tables.items():
-        print(f"  - {t_name}: {len(t_df)} rows")
+        print(f"  - {t_name}: {len(t_df)} rows ({len(t_df.columns)} cols)")
 
 
 if __name__ == "__main__":
