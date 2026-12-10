@@ -8,7 +8,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import duckdb
 import numpy as np
 import pandas as pd
 
@@ -66,23 +65,12 @@ def _map_team(val) -> str | None:
 
 
 def _load_gamelogs(parquet_path: Path, start_date: str = START_DATE) -> pd.DataFrame:
-    con = duckdb.connect()
-    try:
-        df = con.execute(
-            """
-            SELECT *
-            FROM read_parquet(?)
-            WHERE CAST(game_date AS VARCHAR) >= ?
-            """,
-            [str(parquet_path), start_date],
-        ).df()
-    finally:
-        con.close()
-
+    df = pd.read_parquet(parquet_path)
     if df.empty:
         return df
 
     df["game_date_dt"] = pd.to_datetime(df["game_date"], errors="coerce")
+    df = df[df["game_date_dt"] >= pd.Timestamp(start_date)].copy()
     df = df.dropna(subset=["game_date_dt"]).sort_values(["game_date_dt", "game_id"]).reset_index(drop=True)
     df["home_code"] = df["team_id"].apply(_map_team)
     df["away_code"] = df["opp_team_id"].apply(_map_team)
