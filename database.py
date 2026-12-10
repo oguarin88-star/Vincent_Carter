@@ -17,7 +17,7 @@ load_dotenv()
 
 # Database configuration
 # Use absolute path to ensure it works regardless of current working directory
-_DEFAULT_DB_PATH = Path(__file__).parent.parent / "data" / "nba_betting.db"
+_DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "nba_betting.db"
 DB_PATH = os.environ.get("DB_PATH", str(_DEFAULT_DB_PATH))
 
 
@@ -56,6 +56,7 @@ def get_session():
 def get_connection():
     """Context manager for pandas read_sql operations."""
     engine = get_engine()
+ensure_tables_created(engine)
     connection = engine.connect()
     try:
         yield connection
@@ -68,3 +69,14 @@ engine = get_engine()
 
 # Shared session factory
 Session = sessionmaker(bind=engine)
+
+
+def ensure_tables_created(eng=None):
+    """Create ORM tables if they do not exist yet."""
+    target_engine = eng or get_engine()
+    try:
+        import src_compat  # noqa: F401
+        from database_orm import Base
+        Base.metadata.create_all(target_engine)
+    except Exception:
+        pass

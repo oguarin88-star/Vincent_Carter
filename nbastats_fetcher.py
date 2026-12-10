@@ -139,6 +139,13 @@ MeasureType = Literal["Base", "Advanced", "Four Factors", "Opponent"]
 
 
 class NBAStatsFetcher:
+import os as _os
+if _os.getenv("GITHUB_ACTIONS") == "true":
+    MAX_RETRIES = 1
+    MAX_FAILED_REQUESTS_IN_ROW = 1
+    REQUEST_TIMEOUT = 10
+    MIN_DELAY = 0.5
+
     """
     Fetches NBA team statistics using the nba_api library.
 
