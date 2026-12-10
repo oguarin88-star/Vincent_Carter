@@ -16,7 +16,7 @@ from sqlalchemy.orm import sessionmaker
 load_dotenv()
 
 # Database configuration
-# Use absolute path to ensure it works regardless of current working directory
+# Use absolute path inside repo/workspace so it works in local and CI environments
 _DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "nba_betting.db"
 DB_PATH = os.environ.get("DB_PATH", str(_DEFAULT_DB_PATH))
 
@@ -56,19 +56,11 @@ def get_session():
 def get_connection():
     """Context manager for pandas read_sql operations."""
     engine = get_engine()
-ensure_tables_created(engine)
     connection = engine.connect()
     try:
         yield connection
     finally:
         connection.close()
-
-
-# Shared engine instance (for imports that need a pre-configured engine)
-engine = get_engine()
-
-# Shared session factory
-Session = sessionmaker(bind=engine)
 
 
 def ensure_tables_created(eng=None):
@@ -80,3 +72,11 @@ def ensure_tables_created(eng=None):
         Base.metadata.create_all(target_engine)
     except Exception:
         pass
+
+
+# Shared engine instance (for imports that need a pre-configured engine)
+engine = get_engine()
+ensure_tables_created(engine)
+
+# Shared session factory
+Session = sessionmaker(bind=engine)
