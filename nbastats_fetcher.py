@@ -136,13 +136,12 @@ OPPONENT_COLUMNS = {
 
 
 MeasureType = Literal["Base", "Advanced", "Four Factors", "Opponent"]
+import os as _os
+_IN_CI = _os.getenv("GITHUB_ACTIONS") == "true"
+
 
 
 class NBAStatsFetcher:
-    import os as _os
-    _IN_CI = _os.getenv("GITHUB_ACTIONS") == "true"
-import os as _os
-if _os.getenv("GITHUB_ACTIONS") == "true":
     MAX_RETRIES = 1 if _IN_CI else 3
     MAX_FAILED_REQUESTS_IN_ROW = 1 if _IN_CI else 3
     REQUEST_TIMEOUT = 10 if _IN_CI else 30
