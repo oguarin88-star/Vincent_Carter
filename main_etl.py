@@ -151,9 +151,17 @@ class ETLPipeline:
         # Silent - merge is internal step
 
     def feature_creation_post_merge(self):
+        if "game_datetime" in self.combined_features.columns:
+            self.combined_features["game_datetime"] = pd.to_datetime(
+                self.combined_features["game_datetime"], format="mixed", errors="coerce"
+            )
         self.combined_features = FeatureCreationPostMerge(
             self.combined_features
         ).full_feature_creation()
+        if "game_datetime" in self.combined_features.columns:
+            self.combined_features["game_datetime"] = pd.to_datetime(
+                self.combined_features["game_datetime"], format="mixed", errors="coerce"
+            )
         # Silent - feature creation is internal step
 
     def clean_and_save_combined_features(self):
@@ -219,8 +227,11 @@ class ETLPipeline:
     def _merge_game_to_nbastats_team(self, game, nbastats_team_dfs):
         # Create a copy of the game DataFrame to avoid modifying the original
         features_df = game.copy()
-        # Create game_date string column for merging
-        features_df["game_date"] = features_df["game_datetime"].dt.date.astype("str")
+        # Ensure game_datetime is datetime64 before extracting game_date string
+        features_df["game_datetime"] = pd.to_datetime(
+            features_df["game_datetime"], format="mixed", errors="coerce"
+        )
+        features_df["game_date"] = features_df["game_datetime"].dt.strftime("%Y-%m-%d")
         # Creating a merge_date column within each nbastats_team_df
         # merge_date = to_date + 1 day (stats are from day before the game)
         for table_name, table in nbastats_team_dfs.items():
@@ -286,7 +297,11 @@ class ETLPipeline:
                     if merged_rows:
                         features_df = pd.concat(merged_rows, ignore_index=True)
 
-                    # Clean up temporary datetime columns
+                    # Clean up temporary datetime columns and keep game_datetime as datetime64
+                    if "game_datetime" in features_df.columns:
+                        features_df["game_datetime"] = pd.to_datetime(
+                            features_df["game_datetime"], format="mixed", errors="coerce"
+                        )
                     features_df = features_df.drop(columns=["_game_date_dt"], errors="ignore")
                     if "_merge_date_dt" in features_df.columns:
                         features_df = features_df.drop(columns=["_merge_date_dt"])
