@@ -1,9 +1,9 @@
-"""Smoke tests for package structure, date normalization, and preseason lookup."""
+"""Smoke tests for package structure, date normalization, preseason lookup, and downcast."""
 
 import pandas as pd
 
 import src_compat  # noqa: F401
-from src.etl.main_etl import _normalize_dt
+from src.etl.main_etl import ETLPipeline, _normalize_dt
 from src.utils.general_utils import find_season_information
 
 
@@ -23,7 +23,19 @@ def test_find_season_information_handles_preseason():
     assert info["season_type"] == "Preseason"
 
 
+def test_downcast_handles_datetime_and_string_dtype():
+    df = pd.DataFrame({
+        "to_date": pd.Series(["2026-12-28", "2026-12-29"], dtype="datetime64[ns]"),
+        "team_name": pd.Series(["LAC", "CHA"], dtype="string"),
+        "pts": pd.Series([110.5, 115.2], dtype="float64"),
+    })
+    out, info = ETLPipeline.downcast_data_types(df, downcast_floats=True)
+    assert len(out) == 2
+    assert "Savings" in info
+
+
 if __name__ == "__main__":
     test_normalize_dt_handles_mixed_and_string_dtype()
     test_find_season_information_handles_preseason()
+    test_downcast_handles_datetime_and_string_dtype()
     print("[OK] Smoke tests passed.")

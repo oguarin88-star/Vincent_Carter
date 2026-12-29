@@ -465,7 +465,7 @@ class ETLPipeline:
     def downcast_data_types(df, downcast_floats=True, print_details=False):
         # Function to convert 'None' to 'NaN'
         def none_to_nan(x):
-            return x.apply(lambda elem: np.nan if elem is None else elem)
+            return x.where(x.notna(), np.nan) if str(x.dtype) != 'object' else x.apply(lambda elem: np.nan if elem is None else elem)
 
         # Information about memory usage
         info = {}
@@ -473,7 +473,7 @@ class ETLPipeline:
         info["Before"] = {
             "Total (MB)": mem_used_before,
             "By Type (MB)": round(
-                df.memory_usage(deep=True).groupby([df.dtypes]).sum() / 1024**2, 2
+                df.memory_usage(deep=True).reindex(df.columns, fill_value=0).groupby(df.dtypes.astype(str), sort=False).sum() / 1024**2, 2
             ),
         }
 
@@ -489,7 +489,7 @@ class ETLPipeline:
         info["After"] = {
             "Total (MB)": mem_used_after,
             "By Type (MB)": round(
-                df.memory_usage(deep=True).groupby([df.dtypes]).sum() / 1024**2, 2
+                df.memory_usage(deep=True).reindex(df.columns, fill_value=0).groupby(df.dtypes.astype(str), sort=False).sum() / 1024**2, 2
             ),
         }
 

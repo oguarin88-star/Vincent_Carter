@@ -9,8 +9,8 @@
 
 BOT_NAME = "game"
 
-SPIDER_MODULES = ["game.spiders"]
-NEWSPIDER_MODULE = "game.spiders"
+SPIDER_MODULES = ["src.data_sources.game.spiders"]
+NEWSPIDER_MODULE = "src.data_sources.game.spiders"
 
 # Logging configuration - WARNING reduces verbose output
 # while still showing important messages

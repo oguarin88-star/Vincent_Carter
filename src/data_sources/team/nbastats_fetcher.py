@@ -163,12 +163,9 @@ class NBAStatsFetcher:
     # NBA.com can be sensitive to rapid requests - use conservative delays
     # ~12 requests/min, the pace NBA_AI found holds up on large backfills; faster
     # bulk runs get blocked for 30-60+ minutes after ~600-700 requests
-    MIN_DELAY = 4.5  # Minimum delay between ALL requests (seconds)
-    MAX_FAILED_REQUESTS_IN_ROW = 3  # Stop: the API is throttling us
+    # Backoff delays (CI-aware MAX_RETRIES/MAX_FAILED_REQUESTS_IN_ROW/REQUEST_TIMEOUT/MIN_DELAY set above)
     BASE_DELAY = 1.0  # Base delay for exponential backoff after errors
     MAX_DELAY = 60.0  # Maximum delay after repeated failures
-    MAX_RETRIES = 3  # Maximum retries per request
-    REQUEST_TIMEOUT = 30  # Timeout for individual requests (seconds)
 
     def __init__(self, view_data: bool = True, resume: bool = True):
         """
