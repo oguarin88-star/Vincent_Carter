@@ -1,17 +1,17 @@
 {
-  "mode": "dry_run",
-  "started_at": "2026-12-29T19:12:48.548883+00:00",
-  "duration_seconds": 17.622,
+  "mode": "daily",
+  "started_at": "2026-12-29T19:49:10.238199+00:00",
+  "duration_seconds": 26.03,
   "discoveries": {
     "fecha_objetivo": "2026-12-29",
-    "odds_api_configured": false,
-    "skip_nbastats": true
+    "odds_api_configured": true,
+    "skip_nbastats": false
   },
   "patterns": [],
   "totals": {
     "succeeded": 1,
     "failed": 0,
-    "skipped": 1,
+    "skipped": 0,
     "rows_extracted": 0
   },
   "errors": []
