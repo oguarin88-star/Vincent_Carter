@@ -1,18 +1,21 @@
 {
   "mode": "daily",
-  "started_at": "2026-12-29T19:49:10.238199+00:00",
-  "duration_seconds": 26.03,
+  "started_at": "2026-12-29T21:42:28.673556+00:00",
+  "duration_seconds": 2.221,
   "discoveries": {
     "fecha_objetivo": "2026-12-29",
     "odds_api_configured": true,
-    "skip_nbastats": false
+    "auto_fetch_espn": true,
+    "sigma_final": 15.418,
+    "n_games": 9,
+    "picks_count": 9
   },
   "patterns": [],
   "totals": {
     "succeeded": 1,
     "failed": 0,
     "skipped": 0,
-    "rows_extracted": 0
+    "rows_extracted": 22322
   },
   "errors": []
 }
