@@ -21,6 +21,12 @@ pd.set_option("display.max_rows", None)
 pd.set_option("display.width", None)
 
 
+
+def _normalize_dt(series: pd.Series) -> pd.Series:
+    """Normalize any date/string/datetime series to naive datetime64[ns]."""
+    return pd.to_datetime(series, format="mixed", errors="coerce").dt.tz_localize(None).astype("datetime64[ns]")
+
+
 class ETLPipeline:
     """Loads data, merges features, and saves to database."""
 
@@ -67,7 +73,7 @@ class ETLPipeline:
         # Convert date column manually with mixed format support (handles both
         # '2024-01-01 12:00:00' and '2024-01-01 12:00:00.000000' formats)
         if date_column in df.columns:
-            df[date_column] = pd.to_datetime(df[date_column], format="mixed")
+            df[date_column] = _normalize_dt(df[date_column])
         return df
 
     def load_game_data(self):
@@ -152,16 +158,12 @@ class ETLPipeline:
 
     def feature_creation_post_merge(self):
         if "game_datetime" in self.combined_features.columns:
-            self.combined_features["game_datetime"] = pd.to_datetime(
-                self.combined_features["game_datetime"], format="mixed", errors="coerce"
-            )
+            self.combined_features["game_datetime"] = _normalize_dt(self.combined_features["game_datetime"])
         self.combined_features = FeatureCreationPostMerge(
             self.combined_features
         ).full_feature_creation()
         if "game_datetime" in self.combined_features.columns:
-            self.combined_features["game_datetime"] = pd.to_datetime(
-                self.combined_features["game_datetime"], format="mixed", errors="coerce"
-            )
+            self.combined_features["game_datetime"] = _normalize_dt(self.combined_features["game_datetime"])
         # Silent - feature creation is internal step
 
     def clean_and_save_combined_features(self):
@@ -187,7 +189,7 @@ class ETLPipeline:
             df = df.copy()
 
             # Convert datetime to string format
-            df["game_datetime"] = df["game_datetime"].dt.strftime("%Y-%m-%d %H:%M:%S")
+            df["game_datetime"] = _normalize_dt(df["game_datetime"]).dt.strftime("%Y-%m-%d %H:%M:%S")
 
             # Constructing the data column - convert each row to a dict
             df["data"] = df.apply(
@@ -200,7 +202,7 @@ class ETLPipeline:
             )
 
             # Convert the 'data' column directly to JSON string
-            df["data"] = df["data"].apply(json.dumps)
+            df["data"] = df["data"].apply(lambda d: json.dumps(d, default=str))
 
             # Filter to keep only 'game_id' and 'data' columns
             df = df[["game_id", "data"]]
@@ -228,15 +230,13 @@ class ETLPipeline:
         # Create a copy of the game DataFrame to avoid modifying the original
         features_df = game.copy()
         # Ensure game_datetime is datetime64 before extracting game_date string
-        features_df["game_datetime"] = pd.to_datetime(
-            features_df["game_datetime"], format="mixed", errors="coerce"
-        )
+        features_df["game_datetime"] = _normalize_dt(features_df["game_datetime"])
         features_df["game_date"] = features_df["game_datetime"].dt.strftime("%Y-%m-%d")
         # Creating a merge_date column within each nbastats_team_df
         # merge_date = to_date + 1 day (stats are from day before the game)
         for table_name, table in nbastats_team_dfs.items():
             table["merge_date"] = (
-                pd.to_datetime(table["to_date"]) + pd.Timedelta(days=1)
+                _normalize_dt(table["to_date"]) + pd.Timedelta(days=1)
             ).dt.strftime("%Y-%m-%d")
 
         for table_name, table in nbastats_team_dfs.items():
@@ -268,8 +268,8 @@ class ETLPipeline:
                     # Use merge_asof for point-in-time correct joining
                     # This finds the most recent stats BEFORE each game date
                     # Convert date strings to datetime for merge_asof (requires numeric/datetime keys)
-                    features_df["_game_date_dt"] = pd.to_datetime(features_df["game_date"])
-                    sub_df["_merge_date_dt"] = pd.to_datetime(sub_df["merge_date"])
+                    features_df["_game_date_dt"] = _normalize_dt(features_df["game_date"])
+                    sub_df["_merge_date_dt"] = _normalize_dt(sub_df["merge_date"])
 
                     features_df = features_df.sort_values("_game_date_dt").reset_index(drop=True)
 
@@ -281,7 +281,10 @@ class ETLPipeline:
                         team_stats = sub_df[sub_df["team_name"] == team_name].copy()
 
                         if len(team_stats) > 0:
-                            team_stats = team_stats.sort_values("_merge_date_dt")
+                            game_rows = game_rows.dropna(subset=["_game_date_dt"]).sort_values("_game_date_dt")
+                            team_stats = team_stats.dropna(subset=["_merge_date_dt"]).sort_values("_merge_date_dt")
+                            game_rows["_game_date_dt"] = _normalize_dt(game_rows["_game_date_dt"])
+                            team_stats["_merge_date_dt"] = _normalize_dt(team_stats["_merge_date_dt"])
                             merged = pd.merge_asof(
                                 game_rows,
                                 team_stats.drop(columns=["team_name"]),
@@ -299,9 +302,7 @@ class ETLPipeline:
 
                     # Clean up temporary datetime columns and keep game_datetime as datetime64
                     if "game_datetime" in features_df.columns:
-                        features_df["game_datetime"] = pd.to_datetime(
-                            features_df["game_datetime"], format="mixed", errors="coerce"
-                        )
+                        features_df["game_datetime"] = _normalize_dt(features_df["game_datetime"])
                     features_df = features_df.drop(columns=["_game_date_dt"], errors="ignore")
                     if "_merge_date_dt" in features_df.columns:
                         features_df = features_df.drop(columns=["_merge_date_dt"])

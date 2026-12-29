@@ -99,7 +99,8 @@ class FeatureCreationPostMerge:
         return self.updated_combined_features
 
     def _add_season_timeframe_info(self, df):
-        # Convert the 'game_datetime' to a string format and apply 'find_season_information'
+        # Normalize game_datetime to datetime64[ns] before formatting
+        df["game_datetime"] = pd.to_datetime(df["game_datetime"], format="mixed", errors="coerce").astype("datetime64[ns]")
         season_info_series = (
             df["game_datetime"].dt.strftime("%Y-%m-%d").apply(find_season_information)
         )
@@ -108,7 +109,7 @@ class FeatureCreationPostMerge:
         df["season"] = season_info_series.apply(lambda x: x["season"])
         df["season_type"] = season_info_series.apply(lambda x: x["season_type"])
         df["reg_season_start_date"] = season_info_series.apply(lambda x: x["reg_season_start_date"])
-        df["reg_season_start_date"] = pd.to_datetime(df["reg_season_start_date"])
+        df["reg_season_start_date"] = pd.to_datetime(df["reg_season_start_date"], format="mixed", errors="coerce").astype("datetime64[ns]")
         return df
 
     def _add_day_of_season(self, df):
@@ -134,6 +135,7 @@ class FeatureCreationPostMerge:
         all_games_df = pd.concat([home_df, away_df], axis=0)
 
         # Sort the dataframe by team and date
+        all_games_df["game_datetime"] = pd.to_datetime(all_games_df["game_datetime"], format="mixed", errors="coerce").astype("datetime64[ns]")
         all_games_df.sort_values(["team", "game_datetime"], inplace=True)
 
         # Initialize an empty list to store the intermediate dataframes
@@ -156,6 +158,8 @@ class FeatureCreationPostMerge:
         df_result = pd.concat(df_list, axis=0)
 
         # Merge the original dataframe with the result dataframe
+        df["game_datetime"] = pd.to_datetime(df["game_datetime"], format="mixed", errors="coerce").astype("datetime64[ns]")
+        df_result["game_datetime"] = pd.to_datetime(df_result["game_datetime"], format="mixed", errors="coerce").astype("datetime64[ns]")
         df = pd.merge(
             df,
             df_result,
@@ -163,6 +167,8 @@ class FeatureCreationPostMerge:
             left_on=["game_datetime", "season", "home_team"],
             right_on=["game_datetime", "season", "team"],
         )
+        df["game_datetime"] = pd.to_datetime(df["game_datetime"], format="mixed", errors="coerce").astype("datetime64[ns]")
+        df_result["game_datetime"] = pd.to_datetime(df_result["game_datetime"], format="mixed", errors="coerce").astype("datetime64[ns]")
         df = pd.merge(
             df,
             df_result,
@@ -179,6 +185,7 @@ class FeatureCreationPostMerge:
 
     def _calculate_team_performance_metrics(self, inbound_df):
         df = inbound_df.copy()
+        df["game_datetime"] = pd.to_datetime(df["game_datetime"], format="mixed", errors="coerce").astype("datetime64[ns]")
         df.sort_values(["season", "game_datetime"], inplace=True)
 
         # initializing new columns

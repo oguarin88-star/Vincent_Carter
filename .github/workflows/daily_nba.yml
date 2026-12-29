@@ -20,6 +20,8 @@ permissions:
 jobs:
   run-pipeline:
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/src
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -34,6 +36,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Syntax check (py_compile)
+        run: python -m compileall -q src tests
+
       - name: Seed lightweight CI database
         run: python seed_ci_db.py
 
@@ -44,10 +49,11 @@ jobs:
           PRESUPUESTO_JORNADA: ${{ github.event.inputs.presupuesto_jornada }}
         run: python run_daily.py
 
-      - name: Commit updated data
+      - name: Commit updated data (preserving manual bet log settlements)
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add *.parquet picks_latest.json reporte_latest.md || true
+          git add picks_latest.json reporte_latest.md run_summary.json data/nba_model_features_2010_2027.parquet data/nba_team_gamelogs_2010_2027.parquet data/nba_player_gamelogs_2010_2027.parquet data/nba_injuries_2010_2027.parquet || true
           git diff --staged --quiet || git commit -m "chore(nba): actualizacion diaria automatica"
-          git push
+          git pull --rebase --autostash origin main
+          git push origin main

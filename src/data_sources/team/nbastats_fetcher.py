@@ -137,7 +137,7 @@ OPPONENT_COLUMNS = {
 
 MeasureType = Literal["Base", "Advanced", "Four Factors", "Opponent"]
 import os as _os
-_IN_CI = _os.getenv("GITHUB_ACTIONS") == "true"
+_IN_CI = (_os.getenv("GITHUB_ACTIONS") == "true") or (_os.getenv("CI") == "true")
 
 
 
@@ -710,6 +710,34 @@ class NBAStatsFetcher:
         if self.errors["api_requests"]:
             for err in self.errors["api_requests"][:3]:
                 print(f"    API error: {err['measure_type']} {err['date_to']}: {err['error']}")
+
+
+
+    def load_local_fallback(self) -> dict:
+        """Load cached team gamelogs from data/*.parquet or data/nba.duckdb when NBA API times out."""
+        from pathlib import Path
+        import pandas as pd
+
+        repo_root = Path(__file__).resolve().parents[3]
+        parquet_candidates = [
+            repo_root / "data" / "nba_team_gamelogs_2010_2027.parquet",
+            repo_root / "nba_team_gamelogs_2010_2027.parquet",
+        ]
+        for pq in parquet_candidates:
+            if pq.exists():
+                try:
+                    df = pd.read_parquet(pq)
+                    print(f"  [Fallback] Usando caché local: {pq.name} ({len(df)} filas)")
+                    return {"status": "fallback_parquet", "source": str(pq), "rows": len(df)}
+                except Exception as exc:
+                    print(f"  [Fallback] No se pudo leer {pq.name}: {exc}")
+
+        duckdb_path = repo_root / "data" / "nba.duckdb"
+        if duckdb_path.exists():
+            print(f"  [Fallback] Base DuckDB disponible en {duckdb_path.name}")
+            return {"status": "fallback_duckdb", "source": str(duckdb_path), "rows": 0}
+
+        return {"status": "unavailable", "source": None, "rows": 0}
 
 
 if __name__ == "__main__":

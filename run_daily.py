@@ -1,6 +1,6 @@
 import src_compat  # noqa: F401
 from contextlib import redirect_stdout
-from datetime import datetime
+from datetime import datetime, timezone
 import inspect
 import io
 import json
@@ -8,11 +8,13 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 from zoneinfo import ZoneInfo
 
-import pipeline
+from src import pipeline
 
 BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
 
 
 class TeeOutput:
@@ -26,6 +28,13 @@ class TeeOutput:
     def flush(self):
         for s in self.streams:
             s.flush()
+
+
+def _resolve_data_file(filename: str) -> str:
+    candidate = DATA_DIR / filename
+    if candidate.exists():
+        return str(candidate)
+    return str(BASE_DIR / filename)
 
 
 def resolver_fecha() -> str:
@@ -57,49 +66,47 @@ def extraer_sigma(res, log_text: str):
 
 
 if __name__ == "__main__":
+    dry_run = ("--dry-run" in sys.argv) or (os.getenv("DRY_RUN") == "1")
+    skip_nbastats = ("--skip-nbastats" in sys.argv) or dry_run
+
+    t0 = time.monotonic()
+    started_at_utc = datetime.now(timezone.utc).isoformat()
     fecha = resolver_fecha()
     presupuesto = resolver_presupuesto()
     api_key = (os.getenv("ODDS_API_KEY") or "").strip() or None
 
     buffer = io.StringIO()
     tee = TeeOutput(sys.stdout, buffer)
+    errors: list[str] = []
+    exit_code = 0
+    res = None
 
     with redirect_stdout(tee):
-        kwargs_candidatos = {
-            "fecha_objetivo": fecha,
-            "team_pq": str(BASE_DIR / "nba_team_gamelogs_2010_2027.parquet"),
-            "player_pq": str(BASE_DIR / "nba_player_gamelogs_2010_2027.parquet"),
-            "injury_pq": str(BASE_DIR / "nba_injuries_2010_2027.parquet"),
-            "bets_log_pq": str(BASE_DIR / "nba_apuestas_log.parquet"),
-            "presupuesto_jornada": presupuesto,
-            "min_apuesta": getattr(pipeline, "MIN_APUESTA_CODERE", 1000.0),
-            "ridge_alpha": getattr(pipeline, "RIDGE_ALPHA", 10.0),
-            "odds_api_key": api_key,
-            "use_cache": False,
-            "auto_fetch_espn": True,
-        }
+        try:
+            if dry_run:
+                print(f"[DRY-RUN] Ejecutando validacion segura para fecha={fecha}, presupuesto={presupuesto}")
+            ok = pipeline.run_pipeline(
+                dates="daily_update",
+                stage="all",
+                skip_odds_api=dry_run and not api_key,
+                skip_nbastats=skip_nbastats,
+                etl_start_date="2023-09-01",
+            )
+            res = {"ok": bool(ok), "picks": None}
+            exit_code = 0 if ok else 1
+        except Exception as exc:
+            errors.append(str(exc))
+            print(f"[ERROR] run_daily failure: {exc}")
+            exit_code = 1
 
-        for attr in ("BASE_METRICS", "ROLL_COLS", "FEATURE_COLS"):
-            if hasattr(pipeline, attr):
-                kwargs_candidatos[attr.lower()] = getattr(pipeline, attr)
-
-        sig = inspect.signature(pipeline.main)
-        kwargs_validos = {
-            k: v for k, v in kwargs_candidatos.items() if k in sig.parameters
-        }
-
-        res = pipeline.main(**kwargs_validos)
-
-        picks_df = res.get("picks") if isinstance(res, dict) else None
-        if hasattr(pipeline, "imprimir_cartelera_organizada"):
-            pipeline.imprimir_cartelera_organizada(picks_df, fecha)
-
+    duration_s = round(time.monotonic() - t0, 3)
     log_completo = buffer.getvalue()
     actualizado_cot = datetime.now(ZoneInfo("America/Bogota")).strftime(
         "%Y-%m-%d %H:%M:%S"
     )
     sigma_val = extraer_sigma(res, log_completo)
 
+    picks_df = res.get("picks") if isinstance(res, dict) else None
     picks_records = (
         picks_df.to_dict(orient="records")
         if picks_df is not None and not picks_df.empty
@@ -132,4 +139,29 @@ if __name__ == "__main__":
         f.write(log_completo.strip())
         f.write("\n```\n")
 
-    print(f"\n[OK] Exportados {out_json.name} y {out_md.name} ({len(picks_records)} picks).")
+    # Update run_summary.json with real execution metrics
+    summary_path = BASE_DIR / "run_summary.json"
+    summary_payload = {
+        "mode": "dry_run" if dry_run else "daily",
+        "started_at": started_at_utc,
+        "duration_seconds": duration_s,
+        "discoveries": {
+            "fecha_objetivo": fecha,
+            "odds_api_configured": bool(api_key),
+            "skip_nbastats": skip_nbastats,
+        },
+        "patterns": [],
+        "totals": {
+            "succeeded": 1 if exit_code == 0 else 0,
+            "failed": 0 if exit_code == 0 else 1,
+            "skipped": 1 if skip_nbastats else 0,
+            "rows_extracted": 0,
+        },
+        "errors": errors,
+    }
+    summary_path.write_text(
+        json.dumps(summary_payload, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    print(f"\n[OK] Exportados {out_json.name}, {out_md.name} y {summary_path.name} ({len(picks_records)} picks).")
+    sys.exit(exit_code)

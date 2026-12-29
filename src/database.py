@@ -17,7 +17,7 @@ load_dotenv()
 
 # Database configuration
 # Use absolute path inside repo/workspace so it works in local and CI environments
-_DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "nba_betting.db"
+_DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "nba_betting.db"
 DB_PATH = os.environ.get("DB_PATH", str(_DEFAULT_DB_PATH))
 
 

@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 # Project root for subprocess calls (Scrapy)
-PROJECT_ROOT = Path(__file__).parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def log(msg: str, level: str = "INFO"):
@@ -110,6 +110,12 @@ def run_nbastats_collection(dates: str) -> bool:
 
     except Exception as e:
         log(f"NBA Stats collection failed: {e}", "ERROR")
+        try:
+            from src.data_sources.team.nbastats_fetcher import NBAStatsFetcher
+            fb = NBAStatsFetcher().load_local_fallback()
+            log(f"NBA Stats fallback status: {fb['status']} ({fb.get('rows', 0)} rows)", "WARNING")
+        except Exception as fb_err:
+            log(f"NBA Stats fallback error: {fb_err}", "WARNING")
         return False
 
 

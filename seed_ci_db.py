@@ -292,7 +292,9 @@ def _build_feature_tables(logs: pd.DataFrame) -> dict[str, pd.DataFrame]:
 
 def main() -> None:
     repo_dir = Path(__file__).resolve().parent
-    parquet_file = repo_dir / "nba_team_gamelogs_2010_2027.parquet"
+    parquet_file = repo_dir / "data" / "nba_team_gamelogs_2010_2027.parquet"
+    if not parquet_file.exists():
+        parquet_file = repo_dir / "nba_team_gamelogs_2010_2027.parquet"
     if not parquet_file.exists():
         raise FileNotFoundError(f"Parquet source not found: {parquet_file}")
 

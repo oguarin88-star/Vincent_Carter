@@ -8,7 +8,24 @@ from src.config import NBA_IMPORTANT_DATES
 
 
 def find_season_information(date_str):
-    date_obj = datetime.strptime(date_str, "%Y-%m-%d")
+    if pd.isna(date_str):
+        return {
+            "date": None,
+            "season": None,
+            "year1": None,
+            "year2": None,
+            "reg_season_start_date": None,
+            "reg_season_end_date": None,
+            "postseason_start_date": None,
+            "postseason_end_date": None,
+            "season_type": "Unknown",
+        }
+
+    dt = pd.to_datetime(date_str, format="mixed", errors="coerce")
+    if pd.isna(dt):
+        raise ValueError(f"Could not parse date: {date_str}.")
+    date_obj = dt.to_pydatetime().replace(hour=0, minute=0, second=0, microsecond=0)
+    norm_str = date_obj.strftime("%Y-%m-%d")
 
     # Iterate over each season
     for season, info in NBA_IMPORTANT_DATES.items():
@@ -17,21 +34,25 @@ def find_season_information(date_str):
         postseason_start_date = datetime.strptime(info["postseason_start_date"], "%Y-%m-%d")
         postseason_end_date = datetime.strptime(info["postseason_end_date"], "%Y-%m-%d")
 
-        # Check if date_obj falls within this season's regular or postseason
-        if reg_season_start_date <= date_obj <= postseason_end_date:
+        # Include preseason window (July 1 of year1 through regular season start)
+        year1 = int(season.split("-")[0])
+        preseason_start_date = datetime(year1, 7, 1)
+
+        if preseason_start_date <= date_obj <= postseason_end_date:
             season_info = {
-                "date": date_str,
+                "date": norm_str,
                 "season": season,
-                "year1": season.split("-")[0],  # Getting the first part of the season
-                "year2": season.split("-")[1],  # Getting the second part of the season
+                "year1": season.split("-")[0],
+                "year2": season.split("-")[1],
                 "reg_season_start_date": info["reg_season_start_date"],
                 "reg_season_end_date": info["reg_season_end_date"],
                 "postseason_start_date": info["postseason_start_date"],
                 "postseason_end_date": info["postseason_end_date"],
             }
 
-            # Determine whether it's the regular season or playoffs
-            if reg_season_start_date <= date_obj <= reg_season_end_date:
+            if date_obj < reg_season_start_date:
+                season_info["season_type"] = "Preseason"
+            elif reg_season_start_date <= date_obj <= reg_season_end_date:
                 season_info["season_type"] = "Regular Season"
             elif postseason_start_date <= date_obj <= postseason_end_date:
                 season_info["season_type"] = "Playoffs"
@@ -41,13 +62,15 @@ def find_season_information(date_str):
             return season_info
 
     # If no matching season is found, raise an error
-    raise ValueError(f"Could not find season information for date: {date_str}.")
+    raise ValueError(f"Could not find season information for date: {norm_str}.")
 
 
 def determine_season_type(date, important_dates):
-    date = pd.to_datetime(date)
-    day_of_week = date.dayofweek  # Day of week as an integer (Monday=0, Sunday=6)
-    month = date.month  # Month as January=1, December=12
+    date = pd.to_datetime(date, format="mixed", errors="coerce")
+    if pd.isna(date):
+        return pd.Series([None, None, None, None, None, None])
+    day_of_week = date.dayofweek
+    month = date.month
 
     for season, dates in important_dates.items():
         reg_start_date = pd.to_datetime(dates["reg_season_start_date"])
@@ -68,7 +91,8 @@ def determine_season_type(date, important_dates):
 
 
 def add_season_timeframe_info(df):
-    season_info_columns = df["game_datetime"].apply(
+    dt_series = pd.to_datetime(df["game_datetime"], format="mixed", errors="coerce")
+    season_info_columns = dt_series.apply(
         lambda x: determine_season_type(x, NBA_IMPORTANT_DATES)
     )
     season_info_columns.columns = [
