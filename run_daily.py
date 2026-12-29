@@ -1,9 +1,9 @@
 import src_compat  # noqa: F401
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
-import inspect
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -11,10 +11,13 @@ import sys
 import time
 from zoneinfo import ZoneInfo
 
-from src import pipeline
+from src.ridge_engine import (
+    PRESUPUESTO_JORNADA_DEFAULT,
+    render_daily_markdown,
+    run_ridge_daily,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "data"
 
 
 class TeeOutput:
@@ -30,13 +33,6 @@ class TeeOutput:
             s.flush()
 
 
-def _resolve_data_file(filename: str) -> str:
-    candidate = DATA_DIR / filename
-    if candidate.exists():
-        return str(candidate)
-    return str(BASE_DIR / filename)
-
-
 def resolver_fecha() -> str:
     env_date = (os.getenv("FECHA_OBJETIVO") or "").strip()
     if env_date:
@@ -47,7 +43,7 @@ def resolver_fecha() -> str:
 def resolver_presupuesto() -> float:
     raw = (os.getenv("PRESUPUESTO_JORNADA") or "").strip()
     if not raw:
-        return float(getattr(pipeline, "PRESUPUESTO_JORNADA_DEFAULT", 2000.0))
+        return float(PRESUPUESTO_JORNADA_DEFAULT)
     limpio = raw.replace("$", "").replace(",", "").replace(".", "").strip()
     return float(limpio)
 
@@ -56,24 +52,33 @@ def extraer_sigma(res, log_text: str):
     if isinstance(res, dict):
         if "sigma_final" in res and res["sigma_final"] is not None:
             return round(float(res["sigma_final"]), 4)
-        trainer = res.get("trainer")
-        if trainer is not None and hasattr(trainer, "sigma_final"):
-            return round(float(trainer.sigma_final), 4)
     match = re.search(r"sigma_final\s*=\s*([0-9.]+)", log_text)
     if match:
         return round(float(match.group(1)), 4)
     return None
 
 
+def _json_safe(obj):
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_json_safe(v) for v in obj]
+    if hasattr(obj, "item"):
+        obj = obj.item()
+    if isinstance(obj, float) and (math.isnan(obj) or math.isinf(obj)):
+        return None
+    return obj
+
+
 if __name__ == "__main__":
     dry_run = ("--dry-run" in sys.argv) or (os.getenv("DRY_RUN") == "1")
-    skip_nbastats = ("--skip-nbastats" in sys.argv) or dry_run
+    auto_fetch_espn = not dry_run and ("--skip-espn" not in sys.argv)
 
     t0 = time.monotonic()
     started_at_utc = datetime.now(timezone.utc).isoformat()
     fecha = resolver_fecha()
     presupuesto = resolver_presupuesto()
-    api_key = (os.getenv("ODDS_API_KEY") or "").strip() or None
+    api_key = None if dry_run else ((os.getenv("ODDS_API_KEY") or "").strip() or None)
 
     buffer = io.StringIO()
     tee = TeeOutput(sys.stdout, buffer)
@@ -84,16 +89,17 @@ if __name__ == "__main__":
     with redirect_stdout(tee):
         try:
             if dry_run:
-                print(f"[DRY-RUN] Ejecutando validacion segura para fecha={fecha}, presupuesto={presupuesto}")
-            ok = pipeline.run_pipeline(
-                dates="daily_update",
-                stage="all",
-                skip_odds_api=dry_run and not api_key,
-                skip_nbastats=skip_nbastats,
-                etl_start_date="2023-09-01",
+                print(
+                    f"[DRY-RUN] Validación offline motor Ridge para fecha={fecha}, presupuesto=${presupuesto:,.0f} COP"
+                )
+            res = run_ridge_daily(
+                fecha_objetivo=fecha,
+                presupuesto_jornada=presupuesto,
+                odds_api_key=api_key,
+                auto_fetch_espn=auto_fetch_espn,
+                solo_por_jugar=True,
             )
-            res = {"ok": bool(ok), "picks": None}
-            exit_code = 0 if ok else 1
+            exit_code = 0
         except Exception as exc:
             errors.append(str(exc))
             print(f"[ERROR] run_daily failure: {exc}")
@@ -108,10 +114,14 @@ if __name__ == "__main__":
 
     picks_df = res.get("picks") if isinstance(res, dict) else None
     picks_records = (
-        picks_df.to_dict(orient="records")
+        _json_safe(picks_df.to_dict(orient="records"))
         if picks_df is not None and not picks_df.empty
         else []
     )
+    n_games = int(res.get("n_games", 0)) if isinstance(res, dict) else 0
+    rows_extracted = int(res.get("rows_extracted", 0)) if isinstance(res, dict) else 0
+    metrics = res.get("validation_metrics", {}) if isinstance(res, dict) else {}
+    bets_df = res.get("bets_df") if isinstance(res, dict) else None
 
     out_json = BASE_DIR / "picks_latest.json"
     with open(out_json, "w", encoding="utf-8") as f:
@@ -121,6 +131,8 @@ if __name__ == "__main__":
                 "actualizado_cot": actualizado_cot,
                 "presupuesto_jornada": presupuesto,
                 "sigma_final": sigma_val,
+                "validation_metrics": _json_safe(metrics),
+                "n_games": n_games,
                 "picks": picks_records,
             },
             f,
@@ -129,17 +141,26 @@ if __name__ == "__main__":
         )
 
     out_md = BASE_DIR / "reporte_latest.md"
-    with open(out_md, "w", encoding="utf-8") as f:
-        f.write(f"# Reporte Diario NBA ({fecha})\n\n")
-        f.write(f"- **Actualizado (COT):** {actualizado_cot}\n")
-        f.write(f"- **Presupuesto jornada:** ${presupuesto:,.0f} COP\n")
-        f.write(f"- **Sigma final:** {sigma_val}\n")
-        f.write(f"- **Picks recomendados:** {len(picks_records)}\n\n")
-        f.write("## Auditoría y Salida del Pipeline\n\n```text\n")
-        f.write(log_completo.strip())
-        f.write("\n```\n")
+    if isinstance(res, dict):
+        md_text = render_daily_markdown(
+            fecha=fecha,
+            actualizado_cot=actualizado_cot,
+            presupuesto=presupuesto,
+            n_games=n_games,
+            metrics=metrics,
+            df_picks=picks_df,
+            bets_df=bets_df,
+            audit_log=log_completo,
+        )
+    else:
+        md_text = (
+            f"# Reporte Diario NBA — {fecha}\n\n"
+            f"- **Actualizado (COT):** {actualizado_cot}\n"
+            f"- **Estado:** ERROR\n\n"
+            f"```text\n{log_completo.strip()}\n```\n"
+        )
+    out_md.write_text(md_text, encoding="utf-8")
 
-    # Update run_summary.json with real execution metrics
     summary_path = BASE_DIR / "run_summary.json"
     summary_payload = {
         "mode": "dry_run" if dry_run else "daily",
@@ -148,14 +169,17 @@ if __name__ == "__main__":
         "discoveries": {
             "fecha_objetivo": fecha,
             "odds_api_configured": bool(api_key),
-            "skip_nbastats": skip_nbastats,
+            "auto_fetch_espn": auto_fetch_espn,
+            "sigma_final": sigma_val,
+            "n_games": n_games,
+            "picks_count": len(picks_records),
         },
         "patterns": [],
         "totals": {
             "succeeded": 1 if exit_code == 0 else 0,
             "failed": 0 if exit_code == 0 else 1,
-            "skipped": 1 if skip_nbastats else 0,
-            "rows_extracted": 0,
+            "skipped": 0 if auto_fetch_espn else 1,
+            "rows_extracted": rows_extracted,
         },
         "errors": errors,
     }
@@ -163,5 +187,7 @@ if __name__ == "__main__":
         json.dumps(summary_payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    print(f"\n[OK] Exportados {out_json.name}, {out_md.name} y {summary_path.name} ({len(picks_records)} picks).")
+    print(
+        f"\n[OK] Exportados {out_json.name}, {out_md.name} y {summary_path.name} ({len(picks_records)} picks)."
+    )
     sys.exit(exit_code)
