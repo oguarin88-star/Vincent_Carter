@@ -1,21 +1,21 @@
 {
   "mode": "daily",
-  "started_at": "2026-12-30T22:35:24.831508+00:00",
-  "duration_seconds": 3.086,
+  "started_at": "2026-12-31T22:26:33.140629+00:00",
+  "duration_seconds": 2.544,
   "discoveries": {
-    "fecha_objetivo": "2026-12-30",
+    "fecha_objetivo": "2026-12-31",
     "odds_api_configured": true,
     "auto_fetch_espn": true,
-    "sigma_final": 15.4591,
-    "n_games": 6,
-    "picks_count": 6
+    "sigma_final": 15.4279,
+    "n_games": 4,
+    "picks_count": 4
   },
   "patterns": [],
   "totals": {
     "succeeded": 1,
     "failed": 0,
     "skipped": 0,
-    "rows_extracted": 22331
+    "rows_extracted": 22337
   },
   "errors": []
 }
